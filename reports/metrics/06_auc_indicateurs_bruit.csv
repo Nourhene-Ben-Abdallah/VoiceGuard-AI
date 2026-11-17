@@ -1,0 +1,10 @@
+indicateur,AUC,IC95_bas,IC95_haut,AUC_max
+duree_sec,0.967,0.961,0.973,0.967
+peak,0.212,0.193,0.23,0.788
+level_db,0.272,0.25,0.295,0.728
+hf_ratio_db,0.42,0.395,0.445,0.58
+noise_floor_db,0.43,0.408,0.453,0.57
+dyn_range_db,0.55,0.527,0.571,0.55
+tel_band_ratio,0.455,0.429,0.484,0.545
+digital_silence,0.531,0.523,0.539,0.531
+spec_flatness,0.517,0.493,0.543,0.517

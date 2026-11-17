@@ -1,0 +1,45 @@
+{
+  "counts": {
+    "en": 1378,
+    "en_unique": 808,
+    "zh": 54,
+    "segments": 5007
+  },
+  "control_vishguard_test": {
+    "accuracy": 0.9516,
+    "auc": 0.9943
+  },
+  "detection_rate": [
+    {
+      "variante": "Audio : moyenne des segments",
+      "EN tous": "0.9927",
+      "EN uniques": "0.9913",
+      "IC95 uniques": "(0.9822, 0.9958)",
+      "macro campagnes": "0.9896",
+      "proba moyenne": "0.976"
+    },
+    {
+      "variante": "Audio : 1er segment (10 s)",
+      "EN tous": "0.9906",
+      "EN uniques": "0.9864",
+      "IC95 uniques": "(0.9758, 0.9924)",
+      "macro campagnes": "0.987",
+      "proba moyenne": "0.984"
+    },
+    {
+      "variante": "Audio : max des segments",
+      "EN tous": "0.9964",
+      "EN uniques": "0.9938",
+      "IC95 uniques": "(0.9856, 0.9974)",
+      "macro campagnes": "0.9921",
+      "proba moyenne": "0.994"
+    }
+  ],
+  "texte_vs_audio": {
+    "n": 836,
+    "audio_seul": 558,
+    "texte_seul": 2,
+    "les_deux": 270,
+    "aucun": 6
+  }
+}

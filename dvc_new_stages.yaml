@@ -1,0 +1,180 @@
+# À FUSIONNER dans dvc.yaml (section `stages:`), après tes étapes existantes.
+# Les .json (metrics) et .csv (outs) de reports/metrics/ ont `cache: false` : suivis par Git, pas par DVC.
+# Les CSV sont des `outs` et non des `metrics` : DVC ne lit comme métriques que JSON, YAML et TOML.
+# L'audio VISHGUARD n'est pas déclaré en dépendance (je ne connais pas son dossier) : si tu veux que DVC
+# relance transcribe/audit/augment quand l'audio change, ajoute ton dossier audio dans leurs `deps`.
+stages:
+  transcribe:
+    cmd: python -m vishing_detection.pipeline.run_new_stage transcribe
+    deps:
+    - src/vishing_detection/pipeline/new_stages.py
+    - data/processed/manifest.parquet
+    params:
+    - transcribe.model
+    - transcribe.force_lang
+    - transcribe.batch_size
+    outs:
+    - data/processed/transcripts/transcripts.parquet
+  transcribe_noisy:
+    cmd: python -m vishing_detection.pipeline.run_new_stage transcribe_noisy
+    deps:
+    - src/vishing_detection/pipeline/new_stages.py
+    - data/processed/manifest.parquet
+    params:
+    - transcribe
+    outs:
+    - data/processed/transcripts/transcripts_noisy_10db.parquet
+  train_text:
+    cmd: python -m vishing_detection.pipeline.run_new_stage train_text
+    deps:
+    - src/vishing_detection/text
+    - data/processed/manifest.parquet
+    - data/processed/transcripts/transcripts.parquet
+    - data/processed/transcripts/transcripts_noisy_10db.parquet
+    - data/features/embeddings.parquet
+    params:
+    - seed
+    - text
+    outs:
+    - models/xlmr_full
+    - models/xlmr_trunc
+    - reports/metrics/test_predictions.csv:
+        cache: false
+    metrics:
+    - reports/metrics/metrics_text.json:
+        cache: false
+  eval_robocalls_text:
+    cmd: python -m vishing_detection.pipeline.run_new_stage eval_robocalls_text
+    deps:
+    - src/vishing_detection/data/robocalls.py
+    - src/vishing_detection/evaluation
+    - models/xlmr_full
+    - models/xlmr_trunc
+    - data/processed/transcripts/transcripts.parquet
+    params:
+    - seed
+    - text.trunc_words
+    - robocalls
+    metrics:
+    - reports/metrics/metrics_robocall.json:
+        cache: false
+    outs:
+    - reports/metrics/robocall_predictions.csv:
+        cache: false
+  audit_acoustic:
+    cmd: python -m vishing_detection.pipeline.run_new_stage audit_acoustic
+    deps:
+    - src/vishing_detection/audio/indicators.py
+    - data/processed/segments.parquet
+    - data/processed/manifest.parquet
+    params:
+    - seed
+    outs:
+    - data/features/06_indicateurs_segments.parquet
+    - reports/metrics/06_auc_indicateurs_bruit.csv:
+        cache: false
+    - reports/metrics/06_niveaux_bruit_par_groupe.csv:
+        cache: false
+    metrics:
+    - reports/metrics/metrics_audit.json:
+        cache: false
+  augment_train:
+    cmd: python -m vishing_detection.pipeline.run_new_stage augment_train
+    deps:
+    - src/vishing_detection/audio/augment.py
+    - src/vishing_detection/audio/embeddings.py
+    - data/processed/segments.parquet
+    params:
+    - seed
+    - augment
+    outs:
+    - data/features/train_aug_embeddings.parquet
+  train_audio_augmented:
+    cmd: python -m vishing_detection.pipeline.run_new_stage train_audio_augmented
+    deps:
+    - data/features/embeddings.parquet
+    - data/features/train_aug_embeddings.parquet
+    - data/processed/segments.parquet
+    params:
+    - seed
+    outs:
+    - models/head_audio_reference.joblib
+    - models/head_audio_augmentee.joblib
+    metrics:
+    - reports/metrics/metrics_audio_heads.json:
+        cache: false
+  eval_robocalls_audio:
+    cmd: python -m vishing_detection.pipeline.run_new_stage eval_robocalls_audio
+    deps:
+    - src/vishing_detection/data/robocalls.py
+    - models/head_audio_reference.joblib
+    - models/head_audio_augmentee.joblib
+    params:
+    - seed
+    - robocalls
+    - robocalls_audio_full
+    outs:
+    - data/features/robocall_indicators_full.parquet
+    - data/features/robocall_embeddings_full.npz
+    - reports/metrics/scores_robocalls_audio_full.csv:
+        cache: false
+    metrics:
+    - reports/metrics/metrics_robocall_audio_full.json:
+        cache: false
+  eval_robocalls_audio_sample:
+    cmd: python -m vishing_detection.pipeline.run_new_stage eval_robocalls_audio_sample
+    deps:
+    - src/vishing_detection/data/robocalls.py
+    - models/head_audio_reference.joblib
+    - models/head_audio_augmentee.joblib
+    params:
+    - seed
+    - robocalls
+    - robocalls_audio_sample
+    outs:
+    - data/features/robocall_indicators_sample.parquet
+    - data/features/robocall_embeddings_sample.npz
+    - reports/metrics/scores_robocalls_audio_sample.csv:
+        cache: false
+    metrics:
+    - reports/metrics/metrics_robocall_audio_sample.json:
+        cache: false
+  eval_robustness:
+    cmd: python -m vishing_detection.pipeline.run_new_stage eval_robustness
+    deps:
+    - src/vishing_detection/audio
+    - src/vishing_detection/evaluation
+    - models/head_audio_reference.joblib
+    - models/head_audio_augmentee.joblib
+    - data/features/embeddings.parquet
+    - data/processed/segments.parquet
+    params:
+    - seed
+    - robustness
+    metrics:
+    - reports/metrics/metrics_channel_robustness.json:
+        cache: false
+    - reports/metrics/robustness_mcnemar.json:
+        cache: false
+    outs:
+    - reports/metrics/07_resultats_robustesse.csv:
+        cache: false
+  eval_narrowband:
+    cmd: python -m vishing_detection.pipeline.run_new_stage eval_narrowband
+    deps:
+    - src/vishing_detection/audio
+    - src/vishing_detection/evaluation
+    - models/head_audio_reference.joblib
+    - models/head_audio_augmentee.joblib
+    - data/features/robocall_indicators_sample.parquet
+    - data/features/embeddings.parquet
+    params:
+    - seed
+    - robustness.threshold
+    - narrowband
+    metrics:
+    - reports/metrics/metrics_calibrated_narrowband.json:
+        cache: false
+    outs:
+    - reports/metrics/calibration_grid.csv:
+        cache: false

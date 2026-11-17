@@ -70,3 +70,11 @@ mlflow*.db
 mlruns/
 mlruns_text/
 kaggle_slm/
+
+mlruns/
+*.partial
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.venv/
+data/external/

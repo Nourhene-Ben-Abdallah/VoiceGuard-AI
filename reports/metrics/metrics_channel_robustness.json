@@ -1,0 +1,46 @@
+{
+  "n_calls": 300,
+  "n_segments": 752,
+  "results": {
+    "propre": {
+      "detection_fraude": 0.9867,
+      "faux_positifs_legit": 0.0867,
+      "accuracy": 0.95,
+      "auc": 0.9946,
+      "proba_moy_legit": 0.142,
+      "proba_moy_fraude": 0.929
+    },
+    "bande_tel_8k": {
+      "detection_fraude": 0.9533,
+      "faux_positifs_legit": 0.1333,
+      "accuracy": 0.91,
+      "auc": 0.972,
+      "proba_moy_legit": 0.167,
+      "proba_moy_fraude": 0.866
+    },
+    "bande_tel_8k_mulaw": {
+      "detection_fraude": 0.9333,
+      "faux_positifs_legit": 0.1067,
+      "accuracy": 0.9133,
+      "auc": 0.9712,
+      "proba_moy_legit": 0.148,
+      "proba_moy_fraude": 0.846
+    },
+    "bruit_15dB": {
+      "detection_fraude": 1.0,
+      "faux_positifs_legit": 0.9867,
+      "accuracy": 0.5067,
+      "auc": 0.938,
+      "proba_moy_legit": 0.951,
+      "proba_moy_fraude": 1.0
+    },
+    "tel_mulaw_bruit_15dB": {
+      "detection_fraude": 1.0,
+      "faux_positifs_legit": 0.9667,
+      "accuracy": 0.5167,
+      "auc": 0.8922,
+      "proba_moy_legit": 0.901,
+      "proba_moy_fraude": 0.996
+    }
+  }
+}

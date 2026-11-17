@@ -1,0 +1,4 @@
+,noise_floor_db,dyn_range_db,level_db,digital_silence,hf_ratio_db,tel_band_ratio,spec_flatness,peak
+VISHGUARD légitime,-41.829,31.661,-15.745,0.0,-26.382,0.291,0.028,0.978
+VISHGUARD fraude,-43.792,33.129,-16.572,0.0,-27.008,0.269,0.028,0.925
+VISHGUARD + blanc 15 dB,-30.613,20.332,-16.155,0.0,-17.582,0.268,0.209,0.946

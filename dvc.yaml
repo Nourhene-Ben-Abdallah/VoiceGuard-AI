@@ -111,8 +111,8 @@ stages:
     metrics: [reports/external_eval.json]
   bootstrap_duree:
     cmd: python -m vishing_detection.pipeline.run_stage bootstrap_duree
-    deps: [data/processed/embeddings.parquet, models/latest]
-    params: [external, bootstrap, seed]
+    deps: [data/features/embeddings.parquet, data/processed/segments.parquet, data/processed/manifest.parquet, models/latest]
+    params: [external, bootstrap, seed, evaluate]
     metrics: [reports/bootstrap.json]
   transcribe:
     cmd: python -m vishing_detection.pipeline.run_new_stage transcribe

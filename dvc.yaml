@@ -106,12 +106,12 @@ stages:
     outs: [data/processed/external/embeddings.parquet]
   external_eval:
     cmd: python -m vishing_detection.pipeline.run_stage external_eval
-    deps: [data/processed/external/embeddings.parquet, models/model.joblib]
+    deps: [data/processed/external/embeddings.parquet, models/latest]
     params: [external, bootstrap]
     metrics: [reports/external_eval.json]
   bootstrap_duree:
     cmd: python -m vishing_detection.pipeline.run_stage bootstrap_duree
-    deps: [data/processed/embeddings.parquet, models/model.joblib]
+    deps: [data/processed/embeddings.parquet, models/latest]
     params: [external, bootstrap, seed]
     metrics: [reports/bootstrap.json]
   transcribe:

@@ -420,7 +420,7 @@ Les modèles finaux sont publiés sur Hugging Face (voir section 10). Le remote 
 
 ## 9. Collaboration et versionnement
 
-Le projet est développé en équipe avec Git et GitHub.
+Le projet est développé avec Git et GitHub.
 
 - La branche `main` contient la version stable du projet.
 - Chaque nouvelle fonctionnalité est développée dans une branche séparée.

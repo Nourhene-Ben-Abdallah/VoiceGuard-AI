@@ -1,4 +1,4 @@
-# Vishing Detection
+# VoiceGuard-AI
 
 ## 1. Présentation du projet
 

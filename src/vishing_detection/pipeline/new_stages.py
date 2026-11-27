@@ -1,4 +1,4 @@
-"""Étapes de pipeline issues des notebooks 01 à 09 (à enregistrer à côté de celles de run_stage.py).
+"""Étapes de pipeline issues des notebooks 01, 02, 05, 06 et 07 (à enregistrer à côté de celles de run_stage.py).
 
 Chaque étape lit params.yaml, lit ses entrées sur disque et écrit ses sorties : aucune dépendance à Kaggle.
 Les étapes GPU (transcribe, train_text, embeddings XLS-R) sont indiquées dans leur docstring.
@@ -17,21 +17,16 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from vishing_detection.audio.degradations import augment, rng_for
-from vishing_detection.audio.calibration import (CAL_FEATS, choose_best, filter_grid, grid_distance,
-                                                 scaled_variants)
-from vishing_detection.audio.conditions import NB05_CONDITIONS, build_conditions, narrowband_conditions
+from vishing_detection.audio.conditions import NB05_CONDITIONS, build_conditions
 from vishing_detection.audio.embeddings import XLSR
-from vishing_detection.audio.degradations import mix_snr, narrowband
+from vishing_detection.audio.degradations import mix_snr
 from vishing_detection.audio.indicators import FEATS, noise_indicators
-from vishing_detection.audio.io import duration_sec, load_16k, load_seg
-from vishing_detection.audio.segment import segment_bounds
-from vishing_detection.data.robocalls import download_audio, load_metadata, select_audio, unique_transcripts
-from vishing_detection.evaluation.real_world import robocall_summary
+from vishing_detection.audio.io import load_16k, load_seg
 from vishing_detection.evaluation.robustness import evaluate_conditions, paired_fp_mcnemar
-from vishing_detection.evaluation.stats import auc_ci, detection_rate, mcnemar_exact
+from vishing_detection.evaluation.stats import auc_ci
 from vishing_detection.pipeline.common import (attach_audio_paths, balanced_test_calls, ensure_parent, load_vishguard,
                                                write_json)
-from vishing_detection.text.classify import make_tfidf, predict_xlmr, trunc
+from vishing_detection.text.classify import trunc
 
 
 # ------------------------------------------------------------------ utilitaires
@@ -68,15 +63,6 @@ def _load_heads(p, require_aug: bool) -> dict:
     elif require_aug:
         raise FileNotFoundError(f"{aug} introuvable : lancer train_audio_augmented")
     return heads
-
-
-def _robocall_meta(p) -> pd.DataFrame:
-    """Métadonnées des robocalls : fichier local (external.root + external.metadata) s'il existe, sinon téléchargement."""
-    ext = p.get("external", {})
-    local = Path(ext["root"]) / ext["metadata"] if "root" in ext and "metadata" in ext else None
-    src = str(local) if local is not None and local.exists() else None
-    kw = {"trunc_words": p["text"]["trunc_words"]}
-    return load_metadata(src, **kw) if src else load_metadata(**kw)
 
 
 def _xlsr(p) -> XLSR:
@@ -171,42 +157,6 @@ def stage_train_text(p):
     preds.to_csv(ensure_parent(_metrics_dir(p) / "test_predictions.csv"), index=False)
 
 
-# ------------------------------------------------------------------ 03 : robocalls, texte (GPU recommandé)
-def stage_eval_robocalls_text(p):
-    """Notebook 03. Modèles texte entraînés sur VISHGUARD, testés sur les robocalls FTC (sans classe légitime)."""
-    r, thr = p["robocalls"], p["robocalls"]["threshold"]
-    rc = _robocall_meta(p)
-    en_all, zh = rc[rc.language == "en"].reset_index(drop=True), rc[rc.language == "zh"].reset_index(drop=True)
-
-    vg = _text_table(p)
-    vg["text"] = vg.text.fillna("")
-    vg["text_trunc"] = vg.text.map(lambda t: trunc(t, p["text"]["trunc_words"]))
-    tr = vg[vg.split == "train"]
-    tf_full, tf_trunc = make_tfidf(p["seed"]).fit(tr.text, tr.label), make_tfidf(p["seed"]).fit(tr.text_trunc, tr.label)
-    models = Path(p["paths"]["models_dir"])
-    bs = p["text"].get("batch_size", 64)
-
-    en_all["p_xlmr_full"] = predict_xlmr(models / "xlmr_full", en_all.text, bs)
-    en_all["p_xlmr_trunc"] = predict_xlmr(models / "xlmr_trunc", en_all.text_trunc, bs)
-    en_all["p_tfidf_full"] = tf_full.predict_proba(en_all.text)[:, 1]
-    en_all["p_tfidf_trunc"] = tf_trunc.predict_proba(en_all.text_trunc)[:, 1]
-    zh["p_xlmr_full"] = predict_xlmr(models / "xlmr_full", zh.text, bs)
-    zh["p_xlmr_trunc"] = predict_xlmr(models / "xlmr_trunc", zh.text_trunc, bs)
-    en_u = unique_transcripts(en_all)
-
-    cols = {"XLM-R complet": "p_xlmr_full", "XLM-R tronqué 25": "p_xlmr_trunc",
-            "TF-IDF complet": "p_tfidf_full", "TF-IDF tronqué 25": "p_tfidf_trunc"}
-    summ = robocall_summary(en_u, cols, thr, n_boot=r["n_boot"], seed=p["seed"])
-    summ["taux_tous_appels"] = [round(detection_rate(en_all[c], thr)["rate"], 4) for c in cols.values()]
-    write_json({"counts": {"en": len(en_all), "en_unique": len(en_u), "zh": len(zh), "campaigns": int(rc.campaign.nunique())},
-                "detection_rate": summ.to_dict("records"),
-                "mandarin": {"xlmr_complet": detection_rate(zh.p_xlmr_full, thr)["rate"],
-                             "xlmr_tronque": detection_rate(zh.p_xlmr_trunc, thr)["rate"], "n": len(zh)},
-                "negatives": None}, _metrics_dir(p) / "metrics_robocall.json")
-    en_all.drop(columns=["norm"]).assign(text=lambda d: d.text.str.slice(0, 300)).to_csv(
-        ensure_parent(_metrics_dir(p) / "robocall_predictions.csv"), index=False)
-
-
 # ------------------------------------------------------------------ 06 : audit acoustique
 def stage_audit_acoustic(p):
     """Notebook 06. Indicateurs de bruit/spectre sur le premier segment plein de chaque appel ; AUC un par un ; contrôle durée."""
@@ -290,81 +240,6 @@ def stage_train_audio_augmented(p):
     write_json(out, _metrics_dir(p) / "metrics_audio_heads.json")
 
 
-# ------------------------------------------------------------------ 04 / 08 : robocalls, audio (GPU)
-def _robocalls_audio(p, key: str, suffix: str):
-    """Protocole commun. `key` choisit la configuration dans params.yaml (robocalls_audio_full = nb 04, _sample = nb 08)."""
-    cfg, thr, seed = p[key], p["robocalls"]["threshold"], p["seed"]
-    rc = _robocall_meta(p)
-    meta = rc[rc.language.isin(cfg["languages"])]
-    if cfg.get("suffixes"):
-        meta = meta[meta.file_name.str.endswith(tuple(cfg["suffixes"]))]
-    if cfg.get("n_files"):
-        meta = meta.sample(min(cfg["n_files"], len(meta)), random_state=seed)
-    meta = download_audio(meta.reset_index(drop=True), p["paths"]["robocall_audio_dir"])
-    meta = meta[meta.wav.notna()].reset_index(drop=True)
-    meta["duration"] = [duration_sec(w) for w in meta.wav]
-    meta["unique"] = ~meta.duplicated("norm")
-
-    items, owner, first_seg = [], [], {}
-    for i, r in enumerate(meta.itertuples()):
-        for k, (s, e) in enumerate(segment_bounds(r.duration, cfg["window"], cfg["hop"], cfg["max_segments"], cfg.get("min_tail"))):
-            items.append((r.wav, s, e, f"{r.file_name}|{k}"))
-            owner.append((i, k))
-            if k == 0:
-                first_seg[i] = (r.wav, s, e)
-    xl = _xlsr(p)
-    E = xl.embed_items(items)
-    xl.close()
-    own = pd.DataFrame(owner, columns=["i", "k"])
-
-    heads = _load_heads(p, require_aug=cfg["use_augmented_head"])
-    for hname, head in heads.items():
-        if hname == "augmentee" and not cfg["use_augmented_head"]:
-            continue
-        own["p_" + hname] = head.predict_proba(E)[:, 1]
-        g = own.groupby("i")["p_" + hname]
-        meta["p_" + hname] = g.mean()
-        if hname == "reference":
-            meta["p_ref_premier"] = own[own.k == 0].set_index("i")["p_reference"]
-            meta["p_ref_max"] = g.max()
-    # indicateurs sur la première fenêtre (alimentent la calibration du notebook 09) : calculés AVANT de retirer
-    # les fichiers sans segment, car first_seg est indexé par la position dans meta
-    ind = pd.DataFrame([{"file_name": meta.file_name.iloc[i], **noise_indicators(load_seg(*seg_i))}
-                        for i, seg_i in first_seg.items()])
-    ind.to_parquet(ensure_parent(Path(p["paths"]["features_dir"]) / f"robocall_indicators_{suffix}.parquet"), index=False)
-    meta = meta.dropna(subset=["p_reference"]).reset_index(drop=True)
-
-    cols = {"Audio référence (moyenne)": "p_reference", "Audio référence (1er segment)": "p_ref_premier",
-            "Audio référence (max)": "p_ref_max"}
-    if "p_augmentee" in meta:
-        cols["Audio augmentée (moyenne)"] = "p_augmentee"
-    en = meta[meta.language == "en"]
-    en_u = en[en["unique"]]
-    res = {"counts": {"fichiers": len(meta), "en": len(en), "en_uniques": len(en_u), "segments": len(items)},
-           "tous_en": robocall_summary(en, cols, thr, n_boot=p["robocalls"]["n_boot"], seed=seed).to_dict("records"),
-           "uniques_en": robocall_summary(en_u, cols, thr, n_boot=p["robocalls"]["n_boot"], seed=seed).to_dict("records")}
-    zh = meta[meta.language == "zh"]
-    if len(zh):
-        res["mandarin"] = {c: detection_rate(zh[c], thr)["rate"] for c in cols.values()}
-    if "p_augmentee" in meta:
-        res["mcnemar_ref_vs_aug_uniques"] = mcnemar_exact(en_u.p_reference >= thr, en_u.p_augmentee >= thr)
-    write_json(res, _metrics_dir(p) / f"metrics_robocall_audio_{suffix}.json")
-    meta.drop(columns=["text", "transcript", "wav"], errors="ignore").to_csv(
-        ensure_parent(_metrics_dir(p) / f"scores_robocalls_audio_{suffix}.csv"), index=False)
-    np.savez_compressed(Path(p["paths"]["features_dir"]) / f"robocall_embeddings_{suffix}.npz", embeddings=E,
-                        file_index=own.i.to_numpy(), seg_index=own.k.to_numpy())
-
-
-def stage_eval_robocalls_audio(p):
-    """Notebook 04 : tous les robocalls, fenêtres chevauchantes, tête de référence."""
-    _robocalls_audio(p, "robocalls_audio_full", "full")
-
-
-def stage_eval_robocalls_audio_sample(p):
-    """Notebook 08 : 400 robocalls échantillonnés, fenêtres de 10 s, têtes de référence et augmentée."""
-    _robocalls_audio(p, "robocalls_audio_sample", "sample")
-
-
 # ------------------------------------------------------------------ 05 / 07 : robustesse (GPU)
 def stage_eval_robustness(p):
     """Notebooks 05 et 07. Têtes de référence et augmentée sous dégradations, sur les mêmes appels."""
@@ -394,60 +269,12 @@ def stage_eval_robustness(p):
     write_json({c: paired_fp_mcnemar(calls, "reference", "augmentee", c) for c in conds}, mdir / "robustness_mcnemar.json")
 
 
-# ------------------------------------------------------------------ 09 : bande étroite calibrée (GPU)
-def stage_eval_narrowband(p):
-    """Notebook 09. Filtre choisi parmi 40 combinaisons pour rapprocher les indicateurs des robocalls (sans bruit ajouté)."""
-    cfg, seed = p["narrowband"], p["seed"]
-    robo = pd.read_parquet(Path(p["paths"]["features_dir"]) / "robocall_indicators_sample.parquet")
-    target = {f: float(robo[f].median()) for f in CAL_FEATS}
-    scale = {f: float(robo[f].quantile(.75) - robo[f].quantile(.25)) for f in CAL_FEATS}
-
-    d = load_vishguard(p)
-    seg = d["segments"]
-    full = seg[((seg.end_sec - seg.start_sec) >= 9.99) & (seg.label == 0) & (seg.split == "train")]
-    cal = full.sort_values("start_sec").groupby("sample_id").head(1).sample(
-        min(cfg["n_calibration_calls"], full.sample_id.nunique()), random_state=seed)
-    waves = [load_seg(x.abs_path, x.start_sec, x.end_sec) for x in cal.itertuples()]
-
-    grid = []
-    for f in filter_grid():
-        meds = pd.DataFrame([noise_indicators(narrowband(y, lp=f["lp"], hp=f["hp"], order=f["order"])) for y in waves]).median()
-        row = {**f, **{k: float(meds[k]) for k in FEATS}}
-        row["distance"] = grid_distance(row, target, scale)
-        grid.append(row)
-    best = choose_best(grid)
-    variants = scaled_variants(best, cfg["wider"], cfg["narrower"])
-    pd.DataFrame(grid).sort_values("distance").to_csv(ensure_parent(_metrics_dir(p) / "calibration_grid.csv"), index=False)
-
-    chosen = balanced_test_calls(seg, cfg["n_per_class"], seed)
-    sub = seg[seg.sample_id.isin(chosen) & (seg.split == "test")].reset_index(drop=True)
-    clean = _stack(d["embeddings"], sub) if "embeddings" in d else None
-    heads = _load_heads(p, require_aug=True)
-    xl = _xlsr(p)
-    table, calls = evaluate_conditions(heads, sub, narrowband_conditions(variants), xl.embed_items, clean,
-                                       p["robustness"]["threshold"])
-    xl.close()
-
-    write_json({"filtre_calibre": {k: best[k] for k in ("hp", "lp", "order")},
-                "indicateurs_apres_filtre": {k: best[k] for k in FEATS},
-                "cible_robocalls": {k: float(robo[k].median()) for k in FEATS},
-                "variantes": variants, "n_calls": len(chosen), "resultats": table.to_dict("records"),
-                "mcnemar_ref_vs_aug": {c: paired_fp_mcnemar(calls, "reference", "augmentee", c) for c in variants} | {
-                    "propre": paired_fp_mcnemar(calls, "reference", "augmentee", "propre")},
-                "avertissement": "calibration partielle : le plancher de bruit n'est pas calibrable sans ajouter de bruit"},
-               _metrics_dir(p) / "metrics_calibrated_narrowband.json")
-
-
 STAGES = {
     "transcribe": stage_transcribe,
     "transcribe_noisy": lambda p: stage_transcribe(p, noisy=True),
     "train_text": stage_train_text,
-    "eval_robocalls_text": stage_eval_robocalls_text,
     "audit_acoustic": stage_audit_acoustic,
     "augment_train": stage_augment_train,
     "train_audio_augmented": stage_train_audio_augmented,
-    "eval_robocalls_audio": stage_eval_robocalls_audio,
-    "eval_robocalls_audio_sample": stage_eval_robocalls_audio_sample,
     "eval_robustness": stage_eval_robustness,
-    "eval_narrowband": stage_eval_narrowband,
 }

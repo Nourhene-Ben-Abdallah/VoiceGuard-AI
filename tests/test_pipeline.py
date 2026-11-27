@@ -11,11 +11,8 @@ pytest.importorskip("librosa")
 pytest.importorskip("pyarrow")
 
 from vishing_detection.audio import degradations as A
-from vishing_detection.audio.calibration import (CAL_FEATS, choose_best, filter_grid, grid_distance,
-                                                 scaled_variants)
 from vishing_detection.audio.conditions import NB05_CONDITIONS, build_conditions
 from vishing_detection.audio.embeddings import embed_items
-from vishing_detection.audio.indicators import FEATS
 from vishing_detection.audio.segment import segment_bounds
 from vishing_detection.pipeline import new_stages as NS
 
@@ -84,16 +81,10 @@ def env(tmp_path_factory):
         "paths": dict(manifest=str(d / "manifest.parquet"), segments=str(d / "segments.parquet"),
                       embeddings=str(d / "embeddings.parquet"), audio_root=str(audio), models_dir=str(root / "models"),
                       features_dir=str(root / "features"), metrics_dir=str(root / "metrics"),
-                      robocall_audio_dir=str(root / "robo"), transcripts="", transcripts_noisy=""),
+                      transcripts="", transcripts_noisy=""),
         "text": {"trunc_words": 25, "max_len": 256, "batch_size": 64},
-        "robocalls": {"threshold": 0.5, "n_boot": 100},
-        "robocalls_audio_full": dict(languages=["en", "zh"], n_files=None, suffixes=None, window=10, hop=5,
-                                     max_segments=12, min_tail=None, use_augmented_head=False),
-        "robocalls_audio_sample": dict(languages=["en"], n_files=None, suffixes=["_normalized.wav", "_left.wav"],
-                                       window=10, hop=10, max_segments=4, min_tail=3, use_augmented_head=True),
         "augment": {"n_copies": 2},
         "robustness": {"n_per_class": 6, "threshold": 0.5, "babble_pool": 6, "mulaw_normalize": False},
-        "narrowband": {"n_per_class": 6, "n_calibration_calls": 4, "wider": 1.25, "narrower": 0.8},
     }
     return {"p": p, "root": root}
 
@@ -104,32 +95,18 @@ def _fake_xlsr(monkeypatch):
 
 
 # ------------------------------------------------------------ logique pure
-def test_segment_bounds_notebook04_protocol():
+def test_segment_bounds_overlapping_protocol():
     assert segment_bounds(25, 10, 5) == [(0.0, 10.0), (5.0, 15.0), (10.0, 20.0), (15.0, 25.0)]
     assert segment_bounds(7, 10, 5) == [(0.0, 7.0)]                    # plus court qu'une fenêtre
     assert len(segment_bounds(600, 10, 5, max_segments=12)) == 12
 
 
-def test_segment_bounds_notebook08_protocol():
+def test_segment_bounds_non_overlapping_protocol():
     assert segment_bounds(25, 10, 10, 4, min_tail=3) == [(0.0, 10.0), (10.0, 20.0), (20.0, 25.0)]
     assert segment_bounds(12, 10, 10, 4, min_tail=3) == [(0.0, 10.0)]  # reste de 2 s ignoré
     assert segment_bounds(9, 10, 10, 4, min_tail=3) == [(0.0, 9.0)]
     assert segment_bounds(2, 10, 10, 4, min_tail=3) == []              # trop court : ignoré
     assert len(segment_bounds(300, 10, 10, 4, min_tail=3)) == 4
-
-
-def test_calibration_grid_and_choice():
-    grid = filter_grid()
-    assert len(grid) == 40 and len({(g["hp"], g["lp"], g["order"]) for g in grid}) == 40
-    target, scale = {"hf_ratio_db": -47.0, "tel_band_ratio": 0.49}, {"hf_ratio_db": 5.0, "tel_band_ratio": 0.1}
-    rows = [{**g, "hf_ratio_db": -40.0 - i * 0.2, "tel_band_ratio": 0.3 + i * 0.005} for i, g in enumerate(grid)]
-    for r in rows:
-        r["distance"] = grid_distance(r, target, scale)
-    best = choose_best(rows)
-    assert best["distance"] == min(r["distance"] for r in rows)
-    v = scaled_variants(best)
-    assert v["plus_large"]["lp"] >= v["calibre"]["lp"] >= v["plus_etroit"]["lp"]
-    assert set(CAL_FEATS) == {"hf_ratio_db", "tel_band_ratio"}
 
 
 def test_build_conditions_all_valid():
@@ -181,72 +158,9 @@ def test_audit_acoustic_outputs(env):
     assert {"indicateurs", "duree", "indicateurs_plus_duree"} <= set(m)
 
 
-def _robo_meta(root):
-    rng = np.random.default_rng(1)
-    d = root / "robo_src"
-    d.mkdir(exist_ok=True)
-    spec = [("a_normalized.wav", 25, "en", "x", "cmp1"), ("b_normalized.wav", 2, "en", "y", "cmp1"),
-            ("c_left.wav", 12, "en", "x", "cmp2"),            # même transcription que a : doublon
-            ("d_normalized.wav", 9, "en", "z", "cmp2"), ("e_normalized.wav", 11, "zh", "w", "cmp3"),
-            ("f_other.wav", 11, "en", "v", "cmp3")]            # suffixe non retenu par le protocole 08
-    rows, paths = [], {}
-    for fn, dur, lang, norm, camp in spec:
-        sf.write(d / fn, _wave(1, dur, rng), SR)
-        paths[fn] = str(d / fn)
-        rows.append({"file_name": fn, "language": lang, "norm": norm, "campaign": camp, "text": norm, "transcript": norm})
-    return pd.DataFrame(rows), paths
-
-
-def test_robocalls_audio_sample_alignment(env, monkeypatch):
-    """Protocole du notebook 08 : les indicateurs doivent rester alignés sur les bons fichiers quand un fichier est ignoré."""
-    p, root = env["p"], env["root"]
-    meta, paths = _robo_meta(root)
-    monkeypatch.setattr(NS, "load_metadata", lambda **kw: meta.copy())
-    monkeypatch.setattr(NS, "download_audio", lambda m, dst: m.assign(wav=m.file_name.map(paths)))
-    p["robocalls_audio_sample"]["n_files"] = None
-    NS.stage_eval_robocalls_audio_sample(p)
-
-    feats, mdir = Path(p["paths"]["features_dir"]), Path(p["paths"]["metrics_dir"])
-    ind = pd.read_parquet(feats / "robocall_indicators_sample.parquet")
-    # b (2 s) n'a aucune fenêtre ; f_other est exclu par le suffixe ; e est en mandarin
-    assert list(ind.file_name) == ["a_normalized.wav", "c_left.wav", "d_normalized.wav"]
-    assert ind[FEATS].notna().all().all() and len(ind) == 3
-    sc = pd.read_csv(mdir / "scores_robocalls_audio_sample.csv")
-    assert list(sc.file_name) == ["a_normalized.wav", "c_left.wav", "d_normalized.wav"]
-    assert list(sc["unique"]) == [True, False, True] and {"p_reference", "p_augmentee"} <= set(sc.columns)
-    j = json.loads((mdir / "metrics_robocall_audio_sample.json").read_text())
-    assert j["counts"]["segments"] == 3 + 1 + 1 and j["counts"]["en_uniques"] == 2
-    assert "mcnemar_ref_vs_aug_uniques" in j
-    z = np.load(feats / "robocall_embeddings_sample.npz")
-    assert z["embeddings"].shape == (5, 8) and list(z["seg_index"]) == [0, 1, 2, 0, 0]
-
-
-def test_robocalls_audio_full_protocol(env, monkeypatch):
-    p, root = env["p"], env["root"]
-    meta, paths = _robo_meta(root)
-    monkeypatch.setattr(NS, "load_metadata", lambda **kw: meta.copy())
-    monkeypatch.setattr(NS, "download_audio", lambda m, dst: m.assign(wav=m.file_name.map(paths)))
-    NS.stage_eval_robocalls_audio(p)
-    j = json.loads((Path(p["paths"]["metrics_dir"]) / "metrics_robocall_audio_full.json").read_text())
-    assert j["counts"]["fichiers"] == 6 and "mandarin" in j
-    assert all("Audio augmentée" not in r["modele"] for r in j["tous_en"])    # tête augmentée désactivée dans ce protocole
-
-
-def test_eval_narrowband_outputs(env):
-    p = env["p"]
-    NS.stage_eval_narrowband(p)
-    mdir = Path(p["paths"]["metrics_dir"])
-    j = json.loads((mdir / "metrics_calibrated_narrowband.json").read_text())
-    assert set(j["variantes"]) == {"calibre", "plus_large", "plus_etroit"} and "avertissement" in j
-    cond = {r["condition"] for r in j["resultats"]}
-    assert cond == {"propre", "calibre", "plus_large", "plus_etroit"}
-    grid = pd.read_csv(mdir / "calibration_grid.csv")
-    assert len(grid) == 40 and grid.distance.is_monotonic_increasing
-
-
 def test_cli_registry():
     from vishing_detection.pipeline.run_new_stage import STAGES, main
-    assert len(STAGES) == 11
+    assert len(STAGES) == 7
     with pytest.raises(SystemExit):
         main(["etape_inconnue"])
 
@@ -260,12 +174,3 @@ def test_audio_paths_prefer_manifest_then_fallback(tmp_path):
     assert out.abs_path.map(lambda p: Path(p).name).tolist() == ["x.wav", "x.wav"]
     with pytest.raises(FileNotFoundError):
         attach_audio_paths(pd.DataFrame({"audio_path": ["/introuvable/y.wav"]}), None)   # audio_root facultatif
-
-
-def test_robocall_meta_reads_local_file(tmp_path):
-    csv = tmp_path / "metadata.csv"
-    pd.DataFrame({"file_name": ["a.wav"], "language": ["en"], "case_details": ["c1"],
-                  "transcript": ["Hello  World"]}).to_csv(csv, index=False)
-    p = {"external": {"root": str(tmp_path), "metadata": "metadata.csv"}, "text": {"trunc_words": 25}}
-    m = NS._robocall_meta(p)
-    assert m.norm.iloc[0] == "hello world" and m.campaign.iloc[0] == "c1"

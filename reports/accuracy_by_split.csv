@@ -1,0 +1,16 @@
+modele,split,n_appels,accuracy
+audio XLS-R + LR (reference),train,1442,0.9986130374479889
+audio XLS-R + LR (reference),validation,206,0.9514563106796117
+audio XLS-R + LR (reference),test,413,0.9515738498789347
+audio XLS-R + LR (augmentee),train,1442,0.9965325936199723
+audio XLS-R + LR (augmentee),validation,206,0.9368932038834952
+audio XLS-R + LR (augmentee),test,413,0.9588377723970944
+texte TF-IDF + LR (ré-entraîné),train,1442,1.0
+texte : nombre de mots seul,train,1442,0.9604715672676838
+classe majoritaire du train,train,1442,0.5
+texte TF-IDF + LR (ré-entraîné),validation,206,1.0
+texte : nombre de mots seul,validation,206,0.9757281553398058
+classe majoritaire du train,validation,206,0.5
+texte TF-IDF + LR (ré-entraîné),test,413,1.0
+texte : nombre de mots seul,test,413,0.9394673123486683
+classe majoritaire du train,test,413,0.5012106537530266

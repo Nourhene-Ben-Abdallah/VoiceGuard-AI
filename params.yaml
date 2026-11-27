@@ -34,13 +34,6 @@ analyse:
   min_calls: 30
 
 
-external:
-  root: data/raw/ftc_robocalls
-  metadata: metadata.csv
-  language: en          # le modèle est entraîné sur EN/FR ; le mandarin est exclu
-  limit: null             # test rapide ; mettre null pour tout traiter
-
-
 bootstrap:
   band_halfwidth: 2
   n_iter: 10000
@@ -65,7 +58,6 @@ paths:
   models_dir: models
   features_dir: data/features
   metrics_dir: reports/metrics
-  robocall_audio_dir: data/raw/ftc_robocalls          # le même dossier que ton étape ingest_robocalls (external.root)
 
 transcribe:
   model: large-v3
@@ -85,30 +77,6 @@ text:
     lr: 2.0e-5
     batch_size: 16
 
-robocalls:
-  threshold: 0.5
-  n_boot: 2000
-
-robocalls_audio_full:          # protocole du notebook 04
-  languages: [en, zh]
-  n_files: null              # tous les fichiers
-  suffixes: null
-  window: 10
-  hop: 5                     # fenêtres chevauchantes
-  max_segments: 12
-  min_tail: null
-  use_augmented_head: false
-
-robocalls_audio_sample:        # protocole du notebook 08
-  languages: [en]
-  n_files: 400
-  suffixes: ["_normalized.wav", "_left.wav"]
-  window: 10
-  hop: 10                    # fenêtres sans chevauchement
-  max_segments: 4
-  min_tail: 3
-  use_augmented_head: true
-
 augment:
   n_copies: 1                # copies dégradées par segment d'entraînement
 
@@ -117,9 +85,3 @@ robustness:
   threshold: 0.5
   babble_pool: 40
   mulaw_normalize: false     # false = convention du notebook 07, true = notebook 05
-
-narrowband:
-  n_per_class: 150
-  n_calibration_calls: 60
-  wider: 1.25
-  narrower: 0.8

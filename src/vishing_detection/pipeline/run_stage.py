@@ -8,7 +8,6 @@ SPARK_STAGES = {
     "validate": "vishing_detection.spark.validate",
     "prepare": "vishing_detection.spark.prepare",
     "features_handcrafted": "vishing_detection.spark.extract_features",
-    "ingest_robocalls": "vishing_detection.spark.ingest_robocalls",
 }
 PLAIN_STAGES = {
     "baselines": "vishing_detection.models.baselines",
@@ -16,13 +15,9 @@ PLAIN_STAGES = {
     "train": "vishing_detection.models.train",
     "evaluate": "vishing_detection.models.evaluate",
     "analyse_duree": "vishing_detection.models.analyse_duree",
-    "embeddings_external": "vishing_detection.models.embeddings_external",
-    "external_eval": "vishing_detection.models.external_eval",
     "bootstrap_duree": "vishing_detection.models.bootstrap_duree",
-    "external_campaigns": "vishing_detection.models.external_campaigns",
     "embeddings_channel": "vishing_detection.models.embeddings_channel",
     "channel_eval": "vishing_detection.models.channel_eval",
-    
 }
 STAGES = sorted(SPARK_STAGES | PLAIN_STAGES)
 

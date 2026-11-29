@@ -2,6 +2,6 @@
     remote = storage
 ['remote "storage"']
     url = s3://vishing-detection/dvc-store
-    endpointurl = https://s3.hf.co/Oumaima2003
+    endpointurl = https://s3.hf.co/nounou567
     region = us-east-1
     profile = hf
